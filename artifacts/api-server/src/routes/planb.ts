@@ -14,8 +14,13 @@
  */
 import crypto from "node:crypto";
 import { Router, type IRouter, type Request } from "express";
+import {
+  Researcher5xBotCircuito,
+  parseTelegramCommand,
+} from "../lib/researcher5x_bot_circuito.mjs";
 
 const router: IRouter = Router();
+const researcher5x = new Researcher5xBotCircuito();
 
 const APP_NAME = "BioCasa";
 
@@ -230,11 +235,31 @@ router.post("/planb/telegram-webhook", async (req, res) => {
   const msg = req.body?.message;
   const chatId = String(msg?.chat?.id ?? "");
   const chatType = String(msg?.chat?.type ?? "");
-  const text = String(msg?.text ?? "").trim().toUpperCase();
+  const rawText = String(msg?.text ?? "").trim();
+  const text = rawText.toUpperCase();
+  const fromId = String(msg?.from?.id ?? chatId ?? "anon");
   // Se aceptan: el chat privado autorizado y los grupos/supergrupos donde
   // esté el bot (para que Make reciba los mensajes del grupo de noticias).
   const isGroup = chatType === "group" || chatType === "supergroup";
   if (!chatId || (chatId !== CHAT_ID && !isGroup)) return;
+
+  // M180 + M182: Comandos soberanos Researcher 5X (@Resercher5x_bot)
+  const parsedCmd = parseTelegramCommand(rawText);
+  if (parsedCmd) {
+    try {
+      const result = await researcher5x.handleCommand(rawText, { fromId });
+      if (result?.replyText) {
+        await tg("sendMessage", { chat_id: chatId, text: result.replyText });
+      }
+    } catch {
+      await tg("sendMessage", {
+        chat_id: chatId,
+        text: "⚠️ Researcher 5X (@Resercher5x_bot): error temporal procesando el comando. Intenta nuevamente.",
+      });
+    }
+    return;
+  }
+
   if (chatId === CHAT_ID && (text === "STATUS" || text === "/STATUS")) {
     await notify(`📡 ${APP_NAME} hablando desde: ${SERVER_NAME}`);
     return;

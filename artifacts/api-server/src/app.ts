@@ -34,6 +34,15 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+app.get("/health", (_req, res) => {
+  res.status(200).json({
+    status: "ok",
+    service: "workspaceapi-server",
+    bot: "Researcher 5X (@Resercher5x_bot)",
+    version: "M180+M182",
+  });
+});
+
 app.use("/api", router);
 
 // Optional static frontend serving (used on Railway, where the API and the
