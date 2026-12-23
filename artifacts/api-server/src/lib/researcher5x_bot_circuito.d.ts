@@ -21,6 +21,9 @@ export declare function parseTelegramCommand(rawText: string): { cmd: string; ar
 export declare class Researcher5xBotCircuito {
   constructor(options?: Record<string, unknown>);
   handleEstado(ctx?: { fromId?: string | number }): Promise<CommandResult>;
+  handleResumen(ctx?: { fromId?: string | number }): Promise<CommandResult>;
+  handlePendientes(ctx?: { fromId?: string | number }): Promise<CommandResult>;
+  handleReportar(reporteRaw: string, ctx?: { fromId?: string | number }): Promise<CommandResult>;
   handleConsultar(pregunta: string, ctx?: { fromId?: string | number }): Promise<CommandResult>;
   handleMision(objetivoRaw: string, ctx?: { fromId?: string | number }): Promise<CommandResult>;
   handleTrazas(ctx?: { fromId?: string | number }): Promise<CommandResult>;

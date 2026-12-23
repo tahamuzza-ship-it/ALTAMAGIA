@@ -218,7 +218,15 @@ export function parseTelegramCommand(rawText) {
   const mention = (match[2] || "").toLowerCase();
   if (mention && mention !== "resercher5x_bot") return null;
   const arg = String(match[3] ?? "").trim();
-  if (cmd === "estado" || cmd === "consultar" || cmd === "mision" || cmd === "trazas") {
+  if (
+    cmd === "estado" ||
+    cmd === "resumen" ||
+    cmd === "pendientes" ||
+    cmd === "reportar" ||
+    cmd === "consultar" ||
+    cmd === "mision" ||
+    cmd === "trazas"
+  ) {
     return { cmd, arg };
   }
   return null;
@@ -788,10 +796,204 @@ export class Researcher5xBotCircuito {
     };
   }
 
+  async handleResumen({ fromId = "anon" } = {}) {
+    const t0 = Date.now();
+    const now = this.clock();
+    const taskId = buildTaskId(now, "RESU");
+    const fromHash = sha256Hex(String(fromId)).slice(0, 16);
+    const skills = Array.isArray(this.ficha.skills_permitidas) ? this.ficha.skills_permitidas : ALLOWED_SKILLS;
+
+    const chain = computeChain({
+      Telegram: { bot: BOT_HANDLE, cmd: "/resumen", task_id: taskId, from_hash: fromHash },
+      Registrador: { estado: ESTADO_LECTURA, execution_authorized: false },
+      Coordinador: { panel_lubyanka: PANEL_LUBYANKA_URL, nodo: PC2_LUBYANKA_HOST },
+      "Edge/Qwen": { costo: "$0.00", skills_count: skills.length },
+      Supercerebro: { origin: ORIGIN_LABEL, sync_target: "EDGE_D1_OK" },
+    });
+
+    const summary = `${ORIGIN_LABEL} operativo en modo lectura; Panel Lubyanka + NotebookLM ($0.00); HITL estricto; ${skills.length} skills activas.`;
+    const asiento = buildAsiento26Campos({
+      taskId,
+      now,
+      accion: "resumen",
+      executionStage: "ESTADO_LECTURA",
+      routerDecision: ESTADO_LECTURA,
+      latencyMs: Date.now() - t0,
+      chain,
+      queryResumen: "/resumen",
+      responseText: summary,
+      executionAuthorized: false,
+      hitlRequired: false,
+      fromHash,
+      argHash: sha256Hex("").slice(0, 16),
+      extraSecrets: this._secrets(),
+    });
+    const sync = await this._syncEdge26(asiento);
+
+    const replyText = this._redactText(
+      [
+        `Resumen operativo de ${ORIGIN_LABEL}`,
+        `Panel Lubyanka: ${PANEL_LUBYANKA_URL}`,
+        `Nodo investigacion: ${PC2_LUBYANKA_HOST} + NotebookLM ($0.00)`,
+        `Modo: solo lectura e investigacion; HITL estricto (execution_authorized=false)`,
+        `Skills activas (${skills.length}): ${skills.join(", ")}`,
+        `Task ID: ${taskId}`,
+        `Sello SHA-256: ${chain.sello8} (${sync.sync_status})`,
+        `5 firmas: ${chain.cadena}`,
+      ].join("\n")
+    );
+
+    return {
+      ok: true,
+      cmd: "resumen",
+      taskId,
+      estado: ESTADO_LECTURA,
+      execution_authorized: false,
+      chain,
+      asiento,
+      sync,
+      replyText,
+      token_leaked: detectSecrets(replyText, this._secrets()),
+    };
+  }
+
+  async handlePendientes({ fromId = "anon" } = {}) {
+    const t0 = Date.now();
+    const now = this.clock();
+    const taskId = buildTaskId(now, "PEND");
+    const fromHash = sha256Hex(String(fromId)).slice(0, 16);
+
+    const chain = computeChain({
+      Telegram: { bot: BOT_HANDLE, cmd: "/pendientes", task_id: taskId, from_hash: fromHash },
+      Registrador: { estado: ESTADO_LECTURA, execution_authorized: false },
+      Coordinador: { panel_lubyanka: PANEL_LUBYANKA_URL, nodo: PC2_LUBYANKA_HOST },
+      "Edge/Qwen": { costo: "$0.00" },
+      Supercerebro: { origin: ORIGIN_LABEL, sync_target: "EDGE_D1_OK" },
+    });
+
+    const summary = "Sin pendientes criticos locales registrados; toda ejecucion requiere aprobacion HITL.";
+    const asiento = buildAsiento26Campos({
+      taskId,
+      now,
+      accion: "pendientes",
+      executionStage: "ESTADO_LECTURA",
+      routerDecision: ESTADO_LECTURA,
+      latencyMs: Date.now() - t0,
+      chain,
+      queryResumen: "/pendientes",
+      responseText: summary,
+      executionAuthorized: false,
+      hitlRequired: false,
+      fromHash,
+      argHash: sha256Hex("").slice(0, 16),
+      extraSecrets: this._secrets(),
+    });
+    const sync = await this._syncEdge26(asiento);
+
+    const replyText = this._redactText(
+      [
+        `Pendientes de ${ORIGIN_LABEL}`,
+        `- Sin pendientes criticos locales registrados.`,
+        `- Panel Lubyanka: ${PANEL_LUBYANKA_URL}`,
+        `Task ID: ${taskId}`,
+        `Sello SHA-256: ${chain.sello8} (${sync.sync_status})`,
+        `5 firmas: ${chain.cadena}`,
+      ].join("\n")
+    );
+
+    return {
+      ok: true,
+      cmd: "pendientes",
+      taskId,
+      estado: ESTADO_LECTURA,
+      execution_authorized: false,
+      chain,
+      asiento,
+      sync,
+      replyText,
+      token_leaked: detectSecrets(replyText, this._secrets()),
+    };
+  }
+
+  async handleReportar(reporteRaw, { fromId = "anon" } = {}) {
+    const t0 = Date.now();
+    const now = this.clock();
+    const taskId = buildTaskId(now, "REPO");
+    const fromHash = sha256Hex(String(fromId)).slice(0, 16);
+    const reporte = this._redactText(String(reporteRaw || "").trim());
+    const argHash = sha256Hex(reporte).slice(0, 16);
+
+    if (!reporte) {
+      const replyText = `${ORIGIN_LABEL}: uso /reportar <texto del reporte>`;
+      return {
+        ok: false,
+        cmd: "reportar",
+        taskId,
+        estado: ESTADO_LECTURA,
+        execution_authorized: false,
+        replyText,
+        token_leaked: detectSecrets(replyText, this._secrets()),
+      };
+    }
+
+    const chain = computeChain({
+      Telegram: { bot: BOT_HANDLE, cmd: "/reportar", task_id: taskId, from_hash: fromHash, arg_hash: argHash },
+      Registrador: { estado: ESTADO_LECTURA, execution_authorized: false },
+      Coordinador: { panel_lubyanka: PANEL_LUBYANKA_URL, nodo: PC2_LUBYANKA_HOST },
+      "Edge/Qwen": { costo: "$0.00" },
+      Supercerebro: { origin: ORIGIN_LABEL, sync_target: "EDGE_D1_OK" },
+    });
+
+    const summary = `Reporte ciudadano registrado (solo lectura): ${reporte}`;
+    const asiento = buildAsiento26Campos({
+      taskId,
+      now,
+      accion: "reportar",
+      executionStage: "ESTADO_LECTURA",
+      routerDecision: ESTADO_LECTURA,
+      latencyMs: Date.now() - t0,
+      chain,
+      queryResumen: reporte,
+      responseText: summary,
+      executionAuthorized: false,
+      hitlRequired: false,
+      fromHash,
+      argHash,
+      extraSecrets: this._secrets(),
+    });
+    const sync = await this._syncEdge26(asiento);
+
+    const replyText = this._redactText(
+      [
+        `Reporte registrado en ${ORIGIN_LABEL} (sin ejecucion automatica).`,
+        `Detalle: ${reporte}`,
+        `Task ID: ${taskId}`,
+        `Sello SHA-256: ${chain.sello8} (${sync.sync_status})`,
+        `5 firmas: ${chain.cadena}`,
+      ].join("\n")
+    );
+
+    return {
+      ok: true,
+      cmd: "reportar",
+      taskId,
+      estado: ESTADO_LECTURA,
+      execution_authorized: false,
+      chain,
+      asiento,
+      sync,
+      replyText,
+      token_leaked: detectSecrets(replyText, this._secrets()),
+    };
+  }
+
   async handleCommand(rawText, ctx = {}) {
     const parsed = parseTelegramCommand(rawText);
     if (!parsed) return null;
     if (parsed.cmd === "estado") return this.handleEstado(ctx);
+    if (parsed.cmd === "resumen") return this.handleResumen(ctx);
+    if (parsed.cmd === "pendientes") return this.handlePendientes(ctx);
+    if (parsed.cmd === "reportar") return this.handleReportar(parsed.arg, ctx);
     if (parsed.cmd === "consultar") return this.handleConsultar(parsed.arg, ctx);
     if (parsed.cmd === "mision") return this.handleMision(parsed.arg, ctx);
     if (parsed.cmd === "trazas") return this.handleTrazas(ctx);
